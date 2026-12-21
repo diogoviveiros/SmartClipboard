@@ -13,6 +13,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Allows restore/compile checks on non-Windows CI; no-op on Windows. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Ensure WebView2's Common.targets deploys the matching native
+         Microsoft.Web.WebView2.Core.dll (it defaults empty/AnyCPU PlatformTarget to x86). -->
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and '$(RuntimeIdentifier)' == 'win-arm64'">ARM64</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">x64</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and '$(RuntimeIdentifier)' == 'win-x86'">x86</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU') and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">ARM64</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU') and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">x64</PlatformTarget>
+    <PlatformTarget Condition="'$(PlatformTarget)' == '' and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU') and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X86'">x86</PlatformTarget>
   </PropertyGroup>
 
   <ItemGroup>

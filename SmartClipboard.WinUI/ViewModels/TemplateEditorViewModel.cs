@@ -221,7 +221,21 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
-        if (root.GetProperty("type").GetString() is not { } type)
+        if (root.ValueKind == JsonValueKind.String && root.GetString() is { } innerJson)
+        {
+            using var innerDocument = JsonDocument.Parse(innerJson);
+            HandleWebMessageRoot(innerDocument.RootElement);
+            return;
+        }
+
+        HandleWebMessageRoot(root);
+    }
+
+    private void HandleWebMessageRoot(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("type", out var typeProp) ||
+            typeProp.GetString() is not { } type)
         {
             return;
         }
@@ -347,7 +361,7 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
     {
         if (style == "heading")
         {
-            SendCommand("setHeading", new { level = headingLevel });
+            SendCommand("setHeading", headingLevel);
         }
         else
         {

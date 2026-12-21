@@ -20,6 +20,9 @@ public sealed class EditorWebViewBridge
     /// <summary>Raised on the UI thread with each raw JSON message from the editor bundle.</summary>
     public event Action<string>? WebMessageReceived;
 
+    /// <summary>Raised if the local editor page fails to load.</summary>
+    public event Action<string>? NavigationFailed;
+
     public EditorWebViewBridge(Microsoft.UI.Xaml.Controls.WebView2 webView) => _webView = webView;
 
     /// <summary>Folder the EditorWeb build outputs into, next to the unpackaged exe.</summary>
@@ -57,9 +60,27 @@ public sealed class EditorWebViewBridge
             CoreWebView2HostResourceAccessKind.DenyCors);
 
         core.NavigationStarting += OnNavigationStarting;
+        core.NavigationCompleted += OnNavigationCompleted;
         core.NewWindowRequested += OnNewWindowRequested;
         // WebView2 raises every event on the thread that created the control.
-        core.WebMessageReceived += (_, args) => WebMessageReceived?.Invoke(args.WebMessageAsJson);
+        core.WebMessageReceived += (_, args) =>
+        {
+            var json = args.WebMessageAsJson;
+            // The JS bundle calls window.chrome.webview.postMessage(JSON.stringify(...)),
+            // so WebMessageAsJson arrives as a JSON-encoded string literal; unwrap it.
+            if (json.Length >= 2 && json[0] == '"')
+            {
+                try
+                {
+                    json = args.TryGetWebMessageAsString();
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+
+            WebMessageReceived?.Invoke(json);
+        };
 
         core.Navigate($"https://{VirtualHost}/index.html");
     }
@@ -82,6 +103,14 @@ public sealed class EditorWebViewBridge
             !string.Equals(uri.Host, VirtualHost, StringComparison.OrdinalIgnoreCase))
         {
             args.Cancel = true;
+        }
+    }
+
+    private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        if (!args.IsSuccess)
+        {
+            NavigationFailed?.Invoke($"WebView2 navigation failed ({args.WebErrorStatus}).");
         }
     }
 

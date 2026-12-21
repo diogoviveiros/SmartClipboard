@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -33,6 +34,7 @@ public sealed partial class TemplateEditorWindow : WindowEx
     private readonly ObservableCollection<string> _tags = new();
     private bool _suppressUiSync;
     private bool _closeConfirmed;
+    private bool _editorBootStarted;
     private string _chipOriginalName = "";
 
     /// <summary>Raised after any save so the Template Picker can refresh summaries.</summary>
@@ -95,7 +97,9 @@ public sealed partial class TemplateEditorWindow : WindowEx
 
     public TemplateEditorWindow(IServiceProvider services, TemplateRecord? record = null)
     {
+        var sw = Stopwatch.StartNew();
         InitializeComponent();
+        var xamlMs = sw.ElapsedMilliseconds;
 
         var repository = services.GetRequiredService<ITemplateRepository>();
         var sanitizer = services.GetRequiredService<HtmlSanitizationService>();
@@ -130,18 +134,51 @@ public sealed partial class TemplateEditorWindow : WindowEx
             _suppressUiSync = false;
         }
 
-        _ = InitializeEditorAsync();
+        // Defer WebView2 initialization until after the window is activated and
+        // its first frame has painted so clicking "+ New Template" feels instant.
+        RootGrid.Loaded += (_, _) =>
+        {
+            if (_editorBootStarted)
+            {
+                return;
+            }
+
+            _editorBootStarted = true;
+            LogTiming($"Editor Loaded at +{sw.ElapsedMilliseconds}ms");
+            DispatcherQueue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => _ = InitializeEditorAsync(sw));
+        };
+
+        LogTiming($"Editor ctor done: InitializeComponent={xamlMs}ms, total={sw.ElapsedMilliseconds}ms");
     }
 
-    private async Task InitializeEditorAsync()
+    private async Task InitializeEditorAsync(Stopwatch sw)
     {
         try
         {
             await _bridge.InitializeAsync();
+            LogTiming($"Editor WebView2 initialized + navigated at +{sw.ElapsedMilliseconds}ms");
         }
         catch (Exception ex)
         {
+            BootRing.IsActive = false;
+            BootRing.Visibility = Visibility.Collapsed;
+            LogTiming($"Editor WebView2 init FAILED at +{sw.ElapsedMilliseconds}ms: {ex}");
             ShowBanner($"The rich-text editor failed to start: {ex.Message}", InfoBarSeverity.Error);
+        }
+    }
+
+    private static void LogTiming(string message)
+    {
+        try
+        {
+            var logPath = Path.Combine(Path.GetTempPath(), "smartclipboard-startup.log");
+            File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch
+        {
+            // Diagnostic logging must never break the editor.
         }
     }
 
@@ -153,6 +190,13 @@ public sealed partial class TemplateEditorWindow : WindowEx
     {
         _viewModel.PostToWebViewRequested += json => _bridge.Post(json);
         _bridge.WebMessageReceived += json => _viewModel.OnWebMessage(json);
+        _bridge.NavigationFailed += message =>
+        {
+            BootRing.IsActive = false;
+            BootRing.Visibility = Visibility.Collapsed;
+            LogTiming($"Editor navigation failed: {message}");
+            ShowBanner($"The rich-text editor failed to load: {message}", InfoBarSeverity.Error);
+        };
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         _viewModel.Saved += record =>
@@ -192,6 +236,11 @@ public sealed partial class TemplateEditorWindow : WindowEx
                 DirtyDot.Visibility = _viewModel.IsDirty ? Visibility.Visible : Visibility.Collapsed;
                 break;
             case nameof(TemplateEditorViewModel.IsEditorReady):
+                if (_viewModel.IsEditorReady)
+                {
+                    LogTiming("Editor ready received");
+                }
+
                 UpdateSurfaceVisibility();
                 break;
             case nameof(TemplateEditorViewModel.Surface):
@@ -275,8 +324,13 @@ public sealed partial class TemplateEditorWindow : WindowEx
     private void UpdateSurfaceVisibility()
     {
         var rich = _viewModel.Surface == EditorSurface.RichText;
-        EditorWebView.Visibility = rich && _viewModel.IsEditorReady ? Visibility.Visible : Visibility.Collapsed;
-        BootRing.Visibility = rich && !_viewModel.IsEditorReady ? Visibility.Visible : Visibility.Collapsed;
+        // Keep WebView2 Visible (hidden with Opacity=0 while booting) so WinUI 3
+        // lays out and initializes the composition visual without stalling.
+        EditorWebView.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
+        EditorWebView.Opacity = rich && _viewModel.IsEditorReady ? 1 : 0;
+        var booting = rich && !_viewModel.IsEditorReady;
+        BootRing.IsActive = booting;
+        BootRing.Visibility = booting ? Visibility.Visible : Visibility.Collapsed;
         MonospaceBox.Visibility = rich ? Visibility.Collapsed : Visibility.Visible;
         // Plain Text mode drops the rich formatting clutter entirely.
         FormatBar.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
@@ -478,27 +532,77 @@ public sealed partial class TemplateEditorWindow : WindowEx
             }
         };
 
-        TextColorPicker.ColorChanged += (_, _) =>
+        // Lazily build both ColorPickers on first flyout open so opening the
+        // editor window doesn't pay the heavy ColorPicker construction cost.
+        TextColorFlyout.Opening += (_, _) =>
         {
-            var hex = ToHex(TextColorPicker.Color);
-            _viewModel.SetTextColor(hex);
-            TextColorSwatch.Background = new SolidColorBrush(TextColorPicker.Color);
-        };
-        TextColorClearButton.Click += (_, _) =>
-        {
-            _viewModel.SendCommand("unsetColor");
-            TextColorSwatch.Background = (SolidColorBrush)Application.Current.Resources[
-                "SystemControlForegroundBaseHighBrush"];
+            if (TextColorFlyout.Content is not null)
+            {
+                return;
+            }
+
+            var picker = new ColorPicker
+            {
+                IsAlphaEnabled = false,
+                IsMoreButtonVisible = false,
+            };
+            picker.ColorChanged += (_, _) =>
+            {
+                var hex = ToHex(picker.Color);
+                _viewModel.SetTextColor(hex);
+                TextColorSwatch.Background = new SolidColorBrush(picker.Color);
+            };
+
+            var clearButton = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = "Remove color",
+            };
+            clearButton.Click += (_, _) =>
+            {
+                _viewModel.SendCommand("unsetColor");
+                TextColorSwatch.Background = (SolidColorBrush)Application.Current.Resources[
+                    "SystemControlForegroundBaseHighBrush"];
+            };
+
+            var panel = new StackPanel { Width = 260, Spacing = 8 };
+            panel.Children.Add(picker);
+            panel.Children.Add(clearButton);
+            TextColorFlyout.Content = panel;
         };
 
-        HighlightColorPicker.Color = Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xF2, 0x2D);
-        HighlightColorPicker.ColorChanged += (_, _) =>
+        HighlightColorFlyout.Opening += (_, _) =>
         {
-            var hex = ToHex(HighlightColorPicker.Color);
-            _viewModel.SetHighlightColor(hex);
-            HighlightSwatch.Background = new SolidColorBrush(HighlightColorPicker.Color);
+            if (HighlightColorFlyout.Content is not null)
+            {
+                return;
+            }
+
+            var picker = new ColorPicker
+            {
+                IsAlphaEnabled = false,
+                IsMoreButtonVisible = false,
+                Color = Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xF2, 0x2D),
+            };
+            picker.ColorChanged += (_, _) =>
+            {
+                var hex = ToHex(picker.Color);
+                _viewModel.SetHighlightColor(hex);
+                HighlightSwatch.Background = new SolidColorBrush(picker.Color);
+            };
+
+            var clearButton = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = "Remove highlight",
+            };
+            clearButton.Click += (_, _) => _viewModel.SendCommand("unsetHighlight");
+
+            var panel = new StackPanel { Width = 260, Spacing = 8 };
+            panel.Children.Add(picker);
+            panel.Children.Add(clearButton);
+            HighlightColorFlyout.Content = panel;
         };
-        HighlightClearButton.Click += (_, _) => _viewModel.SendCommand("unsetHighlight");
 
         BulletListButton.Click += (_, _) => _viewModel.SendCommand("toggleBulletList");
         NumberedListButton.Click += (_, _) => _viewModel.SendCommand("toggleOrderedList");

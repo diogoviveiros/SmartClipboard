@@ -197,18 +197,7 @@
                                 Background="{ThemeResource SystemControlForegroundBaseHighBrush}" />
                         </StackPanel>
                         <Button.Flyout>
-                            <Flyout>
-                                <StackPanel Width="260" Spacing="8">
-                                    <ColorPicker
-                                        x:Name="TextColorPicker"
-                                        IsAlphaEnabled="False"
-                                        IsMoreButtonVisible="False" />
-                                    <Button
-                                        x:Name="TextColorClearButton"
-                                        HorizontalAlignment="Stretch"
-                                        Content="Remove color" />
-                                </StackPanel>
-                            </Flyout>
+                            <Flyout x:Name="TextColorFlyout" />
                         </Button.Flyout>
                     </Button>
                 </AppBarElementContainer>
@@ -223,18 +212,7 @@
                                 Background="#FFFFF22D" />
                         </StackPanel>
                         <Button.Flyout>
-                            <Flyout>
-                                <StackPanel Width="260" Spacing="8">
-                                    <ColorPicker
-                                        x:Name="HighlightColorPicker"
-                                        IsAlphaEnabled="False"
-                                        IsMoreButtonVisible="False" />
-                                    <Button
-                                        x:Name="HighlightClearButton"
-                                        HorizontalAlignment="Stretch"
-                                        Content="Remove highlight" />
-                                </StackPanel>
-                            </Flyout>
+                            <Flyout x:Name="HighlightColorFlyout" />
                         </Button.Flyout>
                     </Button>
                 </AppBarElementContainer>
@@ -351,7 +329,7 @@
                 BorderThickness="1"
                 CornerRadius="8">
                 <Grid>
-                    <WebView2 x:Name="EditorWebView" Visibility="Collapsed" />
+                    <WebView2 x:Name="EditorWebView" Opacity="0" />
                     <TextBox
                         x:Name="MonospaceBox"
                         AcceptsReturn="True"
