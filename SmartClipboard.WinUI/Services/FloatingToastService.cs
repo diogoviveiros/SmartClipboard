@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using WinUIEx;
 
 namespace SmartClipboard.WinUI.Services;
@@ -11,14 +12,32 @@ public sealed record ToastAction(string Label, Action Invoke);
 /// </summary>
 public sealed class FloatingToastService
 {
+    private readonly DispatcherQueue? _dispatcher;
     private FloatingToastWindow? _current;
+
+    public FloatingToastService()
+    {
+        // Constructed on the UI thread by DI; marshal background calls back onto it.
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
+    }
 
     public void Show(string title, string message, params ToastAction[] actions) =>
         Show(title, message, (IReadOnlyList<ToastAction>)actions);
 
     public void Show(string title, string message, IReadOnlyList<ToastAction>? actions = null)
     {
-        CloseCurrent();
+        if (_dispatcher is not null && !_dispatcher.HasThreadAccess)
+        {
+            _dispatcher.TryEnqueue(() => ShowOnUiThread(title, message, actions));
+            return;
+        }
+
+        ShowOnUiThread(title, message, actions);
+    }
+
+    private void ShowOnUiThread(string title, string message, IReadOnlyList<ToastAction>? actions)
+    {
+        CloseCurrentOnUiThread();
 
         var window = new FloatingToastWindow(title, message, actions ?? Array.Empty<ToastAction>());
         window.Closed += (_, _) =>
@@ -33,6 +52,17 @@ public sealed class FloatingToastService
     }
 
     public void CloseCurrent()
+    {
+        if (_dispatcher is not null && !_dispatcher.HasThreadAccess)
+        {
+            _dispatcher.TryEnqueue(CloseCurrentOnUiThread);
+            return;
+        }
+
+        CloseCurrentOnUiThread();
+    }
+
+    private void CloseCurrentOnUiThread()
     {
         try
         {

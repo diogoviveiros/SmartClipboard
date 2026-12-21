@@ -40,6 +40,9 @@ public sealed partial class TemplateEditorWindow : WindowEx
     /// <summary>Raised after any save so the Template Picker can refresh summaries.</summary>
     public static event Action<TemplateRecord>? TemplatesChanged;
 
+    /// <summary>Notifies open Pickers that a template was created or updated outside the editor.</summary>
+    public static void NotifyTemplatesChanged(TemplateRecord record) => TemplatesChanged?.Invoke(record);
+
     /// <summary>Opens the editor for a brand-new template (tray "New Template").</summary>
     public static void OpenNew(IServiceProvider services)
     {

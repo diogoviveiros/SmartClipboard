@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.UI.Dispatching;
 using SmartClipboard.Core;
 using Windows.ApplicationModel.DataTransfer;
@@ -185,9 +186,10 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
     private static ClipboardSnapshot? ReadSnapshot()
     {
         var total = 0;
-        var text = ReadText(NativeMethods.CF_UNICODETEXT, ref total);
-        var html = HtmlFormat != 0 ? ReadText(HtmlFormat, ref total) : null;
-        var rtf = RtfFormat != 0 ? ReadText(RtfFormat, ref total) : null;
+        var text = ReadUnicodeText(NativeMethods.CF_UNICODETEXT, ref total);
+        // Win32 CF_HTML is UTF-8 and CF_RTF is 7-bit ASCII/single-byte, not UTF-16.
+        var html = HtmlFormat != 0 ? ReadUtf8Text(HtmlFormat, ref total) : null;
+        var rtf = RtfFormat != 0 ? ReadUtf8Text(RtfFormat, ref total) : null;
         var (image, isPng) = ReadImage(ref total);
         var fileDrop = ReadFileDrop(ref total);
 
@@ -204,7 +206,7 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
         return new ClipboardSnapshot(text, html, rtf, image, isPng, fileDrop);
     }
 
-    private static string? ReadText(uint format, ref int total)
+    private static string? ReadUnicodeText(uint format, ref int total)
     {
         var handle = NativeMethods.GetClipboardData(format);
         if (handle == nint.Zero)
@@ -222,6 +224,23 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
         {
             NativeMethods.GlobalUnlock(handle);
         }
+    }
+
+    private static string? ReadUtf8Text(uint format, ref int total)
+    {
+        var bytes = ReadBytes(format, ref total);
+        if (bytes is null || bytes.Length == 0)
+        {
+            return null;
+        }
+
+        var length = Array.IndexOf(bytes, (byte)0);
+        if (length < 0)
+        {
+            length = bytes.Length;
+        }
+
+        return length == 0 ? null : Encoding.UTF8.GetString(bytes, 0, length);
     }
 
     private static (byte[]? Bytes, bool IsPng) ReadImage(ref int total)

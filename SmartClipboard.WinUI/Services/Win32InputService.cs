@@ -17,7 +17,7 @@ public interface IWin32InputService
     /// held (up to <paramref name="timeoutMs"/>), then force-releases any that are
     /// still stuck so the target app never sees <c>Win + Alt + Ctrl + C</c> chords.
     /// </summary>
-    Task WaitForModifiersReleasedAsync(int timeoutMs = 300, CancellationToken cancellationToken = default);
+    Task WaitForModifiersReleasedAsync(int timeoutMs = 500, CancellationToken cancellationToken = default);
 
     /// <summary>Waits for modifier release, then injects <c>Ctrl + C</c>.</summary>
     Task SendCopyAsync(CancellationToken cancellationToken = default);
@@ -50,7 +50,7 @@ public sealed class Win32InputService : IWin32InputService
 
     public uint GetClipboardSequenceNumber() => NativeMethods.GetClipboardSequenceNumber();
 
-    public async Task WaitForModifiersReleasedAsync(int timeoutMs = 300, CancellationToken cancellationToken = default)
+    public async Task WaitForModifiersReleasedAsync(int timeoutMs = 500, CancellationToken cancellationToken = default)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (Environment.TickCount64 < deadline)

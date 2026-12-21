@@ -131,8 +131,29 @@ public partial class App : Application
                 TogglePicker();
                 break;
             case HotkeyAction.QuickCapture:
-                _ = Services.GetRequiredService<QuickCaptureService>().CaptureAsync();
+                _ = RunQuickCaptureAsync();
                 break;
+        }
+    }
+
+    private async Task RunQuickCaptureAsync()
+    {
+        try
+        {
+            await Services.GetRequiredService<QuickCaptureService>().CaptureAsync();
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var logPath = Path.Combine(Path.GetTempPath(), "smartclipboard-startup.log");
+                File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] QUICK_CAPTURE ERROR: {ex}{Environment.NewLine}");
+            }
+            catch
+            {
+            }
+
+            _toasts?.Show("Quick capture failed", ex.Message);
         }
     }
 

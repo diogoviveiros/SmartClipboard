@@ -16,7 +16,7 @@ namespace SmartClipboard.WinUI.Services;
 public sealed class QuickCaptureService
 {
     private const int SequencePollIntervalMs = 15;
-    private const int SequenceTimeoutMs = 400;
+    private const int SequenceTimeoutMs = 600;
 
     private readonly IServiceProvider _services;
     private readonly IWin32InputService _input;
@@ -54,7 +54,7 @@ public sealed class QuickCaptureService
         var prior = preserve ? _snapshots.Capture() : null;
 
         var seqBefore = _input.GetClipboardSequenceNumber();
-        await _input.SendCopyAsync(cancellationToken).ConfigureAwait(false);
+        await _input.SendCopyAsync(cancellationToken);
 
         var copiedFromSelection = false;
         var deadline = Environment.TickCount64 + SequenceTimeoutMs;
@@ -66,7 +66,7 @@ public sealed class QuickCaptureService
                 break;
             }
 
-            await Task.Delay(SequencePollIntervalMs, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(SequencePollIntervalMs, cancellationToken);
         }
 
         var current = _snapshots.Capture();
@@ -97,7 +97,8 @@ public sealed class QuickCaptureService
             PlainTextBody = classification.PlainText,
             PlainTextPreview = FirstLine(classification.PlainText),
         };
-        await _repository.UpsertAsync(record, cancellationToken).ConfigureAwait(false);
+        await _repository.UpsertAsync(record, cancellationToken);
+        TemplateEditorWindow.NotifyTemplatesChanged(record);
 
         // The synthetic Ctrl + C overwrote the user's clipboard: give it back.
         // A "Saved from clipboard" fallback never modified it, so nothing to restore.
