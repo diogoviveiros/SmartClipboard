@@ -3,7 +3,6 @@ using H.NotifyIcon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Imaging;
 using SmartClipboard.Core;
 using SmartClipboard.Core.Html;
 using SmartClipboard.Core.Storage;
@@ -23,6 +22,7 @@ public partial class App : Application
 
     private SingleInstanceGuard? _instanceGuard;
     private TaskbarIcon? _trayIcon;
+    private System.Drawing.Icon? _trayIconGraphic;
     private GlobalHotkeyService? _hotkeys;
     private FloatingToastService? _toasts;
     private AppSettings _settings = AppSettings.Default;
@@ -30,6 +30,11 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        UnhandledException += (_, e) =>
+        {
+            var logPath = Path.Combine(Path.GetTempPath(), "smartclipboard-startup.log");
+            File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] UNHANDLED: {e.Message}{Environment.NewLine}{e.Exception}{Environment.NewLine}");
+        };
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
@@ -133,9 +138,12 @@ public partial class App : Application
 
     private void InitializeTrayIcon()
     {
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "tray-icon.ico");
+        _trayIconGraphic = new System.Drawing.Icon(iconPath);
+
         _trayIcon = new TaskbarIcon
         {
-            IconSource = new BitmapImage(new Uri("ms-appx:///Assets/tray-icon.png")),
+            Icon = _trayIconGraphic,
             ToolTipText = "SmartClipboard",
             LeftClickCommand = new RelayCommand(TogglePicker),
         };
@@ -175,6 +183,7 @@ public partial class App : Application
         SettingsWindow.CloseIfOpen();
         TemplateEditorWindow.CloseIfOpen();
         _trayIcon?.Dispose();
+        _trayIconGraphic?.Dispose();
         _instanceGuard?.Dispose();
         Exit();
     }

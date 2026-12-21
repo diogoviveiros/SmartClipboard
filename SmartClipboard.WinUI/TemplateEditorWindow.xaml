@@ -245,9 +245,12 @@
                     ToolTipService.ToolTip="Bulleted list" />
                 <AppBarButton
                     x:Name="NumberedListButton"
-                    Icon="Number"
                     Label="Numbers"
-                    ToolTipService.ToolTip="Numbered list" />
+                    ToolTipService.ToolTip="Numbered list">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE8EC;" />
+                    </AppBarButton.Icon>
+                </AppBarButton>
                 <AppBarButton
                     x:Name="LinkButton"
                     Icon="Link"
@@ -255,7 +258,7 @@
                     ToolTipService.ToolTip="Insert hyperlink" />
                 <AppBarButton
                     x:Name="ImageButton"
-                    Icon="Picture"
+                    Icon="Pictures"
                     Label="Image"
                     ToolTipService.ToolTip="Insert inline image (embedded as base64)" />
                 <AppBarElementContainer>
@@ -296,23 +299,32 @@
                     Label="Align right" />
                 <AppBarButton
                     x:Name="AlignJustifyButton"
-                    Icon="AlignJustify"
-                    Label="Justify" />
+                    Label="Justify">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE8E3;" />
+                    </AppBarButton.Icon>
+                </AppBarButton>
                 <AppBarButton
                     x:Name="OutdentButton"
-                    Icon="Outdent"
-                    Label="Outdent" />
+                    Label="Outdent">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE8E4;" />
+                    </AppBarButton.Icon>
+                </AppBarButton>
                 <AppBarButton
                     x:Name="IndentButton"
-                    Icon="Indent"
-                    Label="Indent" />
+                    Label="Indent">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE8E5;" />
+                    </AppBarButton.Icon>
+                </AppBarButton>
                 <AppBarButton
                     x:Name="ClearFormattingButton"
                     Icon="Clear"
                     Label="Clear formatting" />
                 <AppBarButton
                     x:Name="TableButton"
-                    Icon="Grid"
+                    Icon="ViewAll"
                     Label="Insert table" />
                 <AppBarSeparator />
                 <AppBarButton

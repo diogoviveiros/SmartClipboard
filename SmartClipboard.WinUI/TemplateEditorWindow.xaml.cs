@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -29,6 +30,7 @@ public sealed partial class TemplateEditorWindow : WindowEx
 
     private readonly TemplateEditorViewModel _viewModel;
     private readonly EditorWebViewBridge _bridge;
+    private readonly ObservableCollection<string> _tags = new();
     private bool _suppressUiSync;
     private bool _closeConfirmed;
     private string _chipOriginalName = "";
@@ -302,13 +304,17 @@ public sealed partial class TemplateEditorWindow : WindowEx
             }
         };
 
+        TagsBox.ItemsSource = _tags;
         TagsBox.TokenItemAdding += (_, args) =>
         {
             var text = args.TokenText?.Trim() ?? "";
-            if (text.Length == 0 || _viewModel.Tags.Contains(text, StringComparer.OrdinalIgnoreCase))
+            if (text.Length == 0 || _tags.Contains(text, StringComparer.OrdinalIgnoreCase))
             {
                 args.Cancel = true;
+                return;
             }
+
+            args.Item = text;
         };
         // Payload types differ per event, so both just re-read the token list.
         TagsBox.TokenItemAdded += (_, _) => SyncTagsFromBox();
@@ -357,8 +363,8 @@ public sealed partial class TemplateEditorWindow : WindowEx
             return;
         }
 
-        _viewModel.Tags = TagsBox.Items
-            .Select(item => item?.ToString()?.Trim() ?? "")
+        _viewModel.Tags = _tags
+            .Select(tag => tag.Trim())
             .Where(tag => tag.Length > 0)
             .ToList();
         _viewModel.MarkDirty();
@@ -376,10 +382,14 @@ public sealed partial class TemplateEditorWindow : WindowEx
     private void SyncAllFromViewModel()
     {
         TitleBox.Text = _viewModel.Title;
-        TagsBox.Items.Clear();
+        while (_tags.Count > 0)
+        {
+            _tags.RemoveAt(_tags.Count - 1);
+        }
+
         foreach (var tag in _viewModel.Tags)
         {
-            TagsBox.Items.Add(tag);
+            _tags.Add(tag);
         }
 
         PasteModeBox.SelectedIndex = _viewModel.PasteMode == PasteMode.PlainTextCode ? 1 : 0;
