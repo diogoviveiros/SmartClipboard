@@ -34,26 +34,45 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // No window is created here: SmartClipboard lives in the system tray.
-        _instanceGuard = new SingleInstanceGuard();
-        if (!_instanceGuard.IsFirstInstance)
+        var logPath = Path.Combine(Path.GetTempPath(), "smartclipboard-startup.log");
+        void Log(string msg) => File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}{Environment.NewLine}");
+
+        try
         {
-            _instanceGuard.RedirectLaunchToRunningInstance();
-            Exit();
-            return;
+            Log("OnLaunched start");
+            // No window is created here: SmartClipboard lives in the system tray.
+            _instanceGuard = new SingleInstanceGuard();
+            if (!_instanceGuard.IsFirstInstance)
+            {
+                Log("Second instance, redirecting");
+                _instanceGuard.RedirectLaunchToRunningInstance();
+                Exit();
+                return;
+            }
+
+            Services = ConfigureServices();
+            Log("Initializing repository...");
+            await Services.GetRequiredService<ITemplateRepository>().InitializeAsync();
+            Log("Loading settings...");
+            _settings = Services.GetRequiredService<SettingsStore>().Load();
+            _hotkeys = Services.GetRequiredService<GlobalHotkeyService>();
+            _toasts = Services.GetRequiredService<FloatingToastService>();
+            _hotkeys.HotkeyPressed += OnHotkeyPressed;
+
+            Log("Initializing tray icon...");
+            InitializeTrayIcon();
+            Log("Tray icon initialized");
+            _instanceGuard.OnActivationFromSecondInstance(TogglePicker);
+            Log("Registering hotkeys...");
+            RegisterStartupHotkeys();
+            Log("Pre-warming picker...");
+            TemplatePickerWindow.PreWarm(Services);
+            Log("Startup complete");
         }
-
-        Services = ConfigureServices();
-        await Services.GetRequiredService<ITemplateRepository>().InitializeAsync();
-        _settings = Services.GetRequiredService<SettingsStore>().Load();
-        _hotkeys = Services.GetRequiredService<GlobalHotkeyService>();
-        _toasts = Services.GetRequiredService<FloatingToastService>();
-        _hotkeys.HotkeyPressed += OnHotkeyPressed;
-
-        InitializeTrayIcon();
-        _instanceGuard.OnActivationFromSecondInstance(TogglePicker);
-        RegisterStartupHotkeys();
-        TemplatePickerWindow.PreWarm(Services);
+        catch (Exception ex)
+        {
+            Log($"ERROR: {ex}");
+        }
     }
 
     private static IServiceProvider ConfigureServices()
@@ -136,6 +155,7 @@ public partial class App : Application
         menu.Items.Add(settingsItem);
         menu.Items.Add(exitItem);
         _trayIcon.ContextFlyout = menu;
+        _trayIcon.ForceCreate();
     }
 
     private void TogglePicker()

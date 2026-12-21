@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -6,6 +7,7 @@ using Microsoft.UI.Xaml.Navigation;
 using SmartClipboard.Core.Templates;
 using SmartClipboard.WinUI.ViewModels;
 using Windows.System;
+using Windows.UI.Core;
 
 namespace SmartClipboard.WinUI;
 
@@ -109,22 +111,7 @@ public sealed partial class PickerListPage : Page
                 _ = _viewModel.ActivateAsync(card, forcePlainText: false);
             }
         };
-        list.ItemPointerEntered += (_, e) =>
-        {
-            if (e.Item is TemplateCardItem card)
-            {
-                card.ActionsOpacity = 1;
-            }
-        };
-        list.ItemPointerExited += (_, e) =>
-        {
-            if (e.Item is TemplateCardItem card && !ReferenceEquals(list.SelectedItem, card))
-            {
-                card.ActionsOpacity = 0;
-            }
-        };
         list.SelectionChanged += (_, _) => UpdateActionsVisibility();
-        list.ReorderCompleted += async (_, _) => await _viewModel.PersistSectionOrderAsync(pinned);
     }
 
     private void RebuildTagBar()
@@ -133,12 +120,12 @@ public sealed partial class PickerListPage : Page
         TagBar.Items.Clear();
         foreach (var tag in _viewModel.Tags)
         {
-            TagBar.Items.Add(new SelectorBarItem { Content = tag });
+            TagBar.Items.Add(new SelectorBarItem { Text = tag });
         }
 
         var selected = TagBar.Items
             .OfType<SelectorBarItem>()
-            .FirstOrDefault(item => string.Equals((string?)item.Content, _viewModel.SelectedTag, StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(item => string.Equals(item.Text, _viewModel.SelectedTag, StringComparison.OrdinalIgnoreCase))
             ?? TagBar.Items.FirstOrDefault();
         if (selected is not null)
         {
@@ -155,7 +142,7 @@ public sealed partial class PickerListPage : Page
             return;
         }
 
-        _viewModel.SelectedTag = sender.SelectedItem?.Content?.ToString()
+        _viewModel.SelectedTag = sender.SelectedItem?.Text
             ?? TemplateSearchService.AllTag;
     }
 
@@ -260,7 +247,7 @@ public sealed partial class PickerListPage : Page
             case VirtualKey.Up:
             case VirtualKey.Down:
                 e.Handled = true;
-                if (e.Modifiers.HasFlag(VirtualKeyModifiers.Alt))
+                if (IsKeyDown(VirtualKey.Menu))
                 {
                     if (SelectedCard is { } moved)
                     {
@@ -282,14 +269,13 @@ public sealed partial class PickerListPage : Page
                 if (SelectedCard is { } activated)
                 {
                     e.Handled = true;
-                    await _viewModel.ActivateAsync(activated,
-                        e.Modifiers.HasFlag(VirtualKeyModifiers.Shift));
+                    await _viewModel.ActivateAsync(activated, IsKeyDown(VirtualKey.Shift));
                 }
 
                 return;
 
             case VirtualKey.E:
-                if (e.Modifiers.HasFlag(VirtualKeyModifiers.Control) && SelectedCard is { } edited)
+                if (IsKeyDown(VirtualKey.Control) && SelectedCard is { } edited)
                 {
                     e.Handled = true;
                     await _viewModel.EditAsync(edited);
@@ -299,7 +285,7 @@ public sealed partial class PickerListPage : Page
 
             default:
                 var slot = DigitSlot(e.Key);
-                if (slot is not null && e.Modifiers.HasFlag(VirtualKeyModifiers.Control))
+                if (slot is not null && IsKeyDown(VirtualKey.Control))
                 {
                     var cards = _viewModel.VisibleCards;
                     if (slot.Value < cards.Count)
@@ -312,6 +298,9 @@ public sealed partial class PickerListPage : Page
                 return;
         }
     }
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
 
     private void OnPageKeyUp(object sender, KeyRoutedEventArgs e)
     {

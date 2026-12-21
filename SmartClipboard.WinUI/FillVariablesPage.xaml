@@ -36,7 +36,7 @@
                 x:Name="PreviewExpander"
                 HorizontalAlignment="Stretch"
                 Header="Live preview"
-                Expanded="OnPreviewExpanded">
+                Expanding="OnPreviewExpanded">
                 <RichTextBlock
                     x:Name="PreviewBox"
                     MaxHeight="160"

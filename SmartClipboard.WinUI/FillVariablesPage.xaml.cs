@@ -1,3 +1,4 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,6 +10,7 @@ using SmartClipboard.Core.Variables;
 using SmartClipboard.WinUI.ViewModels;
 using Windows.System;
 using Windows.UI;
+using Windows.UI.Core;
 
 namespace SmartClipboard.WinUI;
 
@@ -114,8 +116,8 @@ public sealed partial class FillVariablesPage : Page
             // submits from anywhere (handled at page level).
             if (ReferenceEquals(box, _lastSingleLineBox)
                 && e.Key == VirtualKey.Enter
-                && !e.Modifiers.HasFlag(VirtualKeyModifiers.Control)
-                && !e.Modifiers.HasFlag(VirtualKeyModifiers.Shift))
+                && !IsKeyDown(VirtualKey.Control)
+                && !IsKeyDown(VirtualKey.Shift))
             {
                 e.Handled = true;
                 Submit();
@@ -166,9 +168,12 @@ public sealed partial class FillVariablesPage : Page
     // Submission
     // ------------------------------------------------------------------
 
+    private static bool IsKeyDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+
     private void OnPagePreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Enter && e.Modifiers.HasFlag(VirtualKeyModifiers.Control))
+        if (e.Key == VirtualKey.Enter && IsKeyDown(VirtualKey.Control))
         {
             e.Handled = true;
             Submit();
@@ -198,7 +203,7 @@ public sealed partial class FillVariablesPage : Page
     // Live preview
     // ------------------------------------------------------------------
 
-    private void OnPreviewExpanded(object sender, RoutedEventArgs e) => UpdatePreview();
+    private void OnPreviewExpanded(Expander sender, ExpanderExpandingEventArgs e) => UpdatePreview();
 
     private void UpdatePreviewIfOpen()
     {

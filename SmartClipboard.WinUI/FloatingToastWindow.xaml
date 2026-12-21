@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<Window
+<winuiex:WindowEx
     x:Class="SmartClipboard.WinUI.FloatingToastWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:winuiex="using:WinUIEx">
     <!-- ThemeResource tokens only: the toast follows Light/Dark/High Contrast automatically. -->
     <Border
         x:Name="Root"
@@ -29,4 +30,4 @@
                 Visibility="Collapsed" />
         </StackPanel>
     </Border>
-</Window>
+</winuiex:WindowEx>

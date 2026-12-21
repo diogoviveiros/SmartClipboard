@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<Window
+<winuiex:WindowEx
     x:Class="SmartClipboard.WinUI.TemplateEditorWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:winuiex="using:WinUIEx"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls">
     <!-- ThemeResource tokens only: chrome follows Light/Dark/High Contrast;
          the WebView2 canvas theme is driven separately (Preview in Light Mode). -->
@@ -15,7 +16,7 @@
                     <TextBlock
                         x:Name="ChipFlyoutTitle"
                         Style="{ThemeResource SubtitleTextBlockStyle}"
-                        Text="{{$Variable}}" />
+                        Text="{}{{$Variable}}" />
                     <TextBox x:Name="ChipLabelBox" Header="Label" />
                     <TextBox x:Name="ChipDefaultBox" Header="Default Value" />
                     <ComboBox
@@ -343,11 +344,11 @@
                         x:Name="MonospaceBox"
                         AcceptsReturn="True"
                         FontFamily="Cascadia Code, Consolas, monospace"
-                        HorizontalScrollBarVisibility="Auto"
+                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
                         PlaceholderText="Type plain text or code…"
                         TextWrapping="NoWrap"
                         VerticalAlignment="Stretch"
-                        VerticalScrollBarVisibility="Auto"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
                         Visibility="Collapsed" />
                     <ProgressRing
                         x:Name="BootRing"
@@ -383,4 +384,4 @@
         </Grid>
 
     </Grid>
-</Window>
+</winuiex:WindowEx>

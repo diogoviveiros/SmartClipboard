@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using SmartClipboard.Core;
 using SmartClipboard.Core.Templates;
 using SmartClipboard.Core.Variables;
@@ -107,7 +108,7 @@ public sealed partial class TemplatePickerWindow : WindowEx
 
         Title = "Template Picker";
         SystemBackdrop = new DesktopAcrylicBackdrop();
-        this.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
+        IsTitleBarVisible = false;
         IsResizable = false;
         IsMinimizable = false;
         IsMaximizable = false;

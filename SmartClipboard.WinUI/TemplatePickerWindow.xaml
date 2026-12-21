@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<Window
+<winuiex:WindowEx
     x:Class="SmartClipboard.WinUI.TemplatePickerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:winuiex="using:WinUIEx">
     <!-- ThemeResource tokens only; DesktopAcrylicBackdrop is set in code. -->
     <Grid
         x:Name="Root"
@@ -37,9 +38,9 @@
             Background="Transparent">
             <Frame.ContentTransitions>
                 <TransitionCollection>
-                    <SlideNavigationTransitionInfo />
+                    <NavigationThemeTransition />
                 </TransitionCollection>
             </Frame.ContentTransitions>
         </Frame>
     </Grid>
-</Window>
+</winuiex:WindowEx>
