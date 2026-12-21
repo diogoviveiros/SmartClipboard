@@ -85,6 +85,7 @@ public sealed class VariableScannerTests
     [InlineData("{{@date}}", "date", null)]
     [InlineData("{{@time}}", "time", null)]
     [InlineData("{{@clipboard}}", "clipboard", null)]
+    [InlineData("{{@clipboard:Customer Name}}", "clipboard", "Customer Name")]
     [InlineData("{{@date:yyyy-MM-dd}}", "date", "yyyy-MM-dd")]
     [InlineData("{{@time:HH:mm}}", "time", "HH:mm")]
     [InlineData("{{@DATE}}", "date", null)]
@@ -99,7 +100,6 @@ public sealed class VariableScannerTests
     [Theory]
     [InlineData("{{@dte}}")]
     [InlineData("{{@weather}}")]
-    [InlineData("{{@clipboard:upper}}")]
     [InlineData("{{@ }}")]
     public void UnknownMacros_StayLiteral(string text)
     {

@@ -52,19 +52,103 @@ public sealed partial class VariableFieldViewModel : ObservableObject
 /// </summary>
 public sealed class FillVariablesViewModel
 {
-    private readonly SystemMacroResolver _macroResolver = new();
+    private readonly SystemMacroResolver _macroResolver;
 
-    public FillVariablesViewModel(TemplateRecord record, bool forcePlainText)
+    public FillVariablesViewModel(TemplateRecord record, bool forcePlainText, SystemMacroResolver? macroResolver = null)
     {
+        _macroResolver = macroResolver ?? new SystemMacroResolver();
         Record = record;
         ForcePlainText = forcePlainText;
-        Fields = VariableParser.ExtractVariables(record).Variables
-            .Select(definition => new VariableFieldViewModel(definition)
-            {
-                Text = definition.DefaultValue,
-                SelectedChoiceIndex = IndexOfDefault(definition),
-            })
+        Fields = BuildFields(record);
+    }
+
+    private static List<VariableFieldViewModel> BuildFields(TemplateRecord record)
+    {
+        var fields = new List<VariableFieldViewModel>();
+        if (!record.EnableVariables)
+        {
+            return fields;
+        }
+
+        var extracted = VariableParser.ExtractVariables(record);
+        var definitions = extracted.Variables.ToDictionary(v => v.Name, v => v, StringComparer.OrdinalIgnoreCase);
+        var clipboardCount = VariableSubstitutor.CountClipboardPlaceholders(record);
+
+        var seenVariables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Walk the primary body so fields appear in the user's reading order.
+        var primaryTokens = !string.IsNullOrWhiteSpace(record.HtmlBody)
+            ? VariableSubstitutor.ScanHtmlBody(record.HtmlBody)
+            : VariableScanner.Scan(record.PlainTextBody);
+
+        var primaryClipboardTokens = primaryTokens
+            .OfType<MacroToken>()
+            .Where(m => m.Macro == "clipboard")
             .ToList();
+        var unnamedTotal = primaryClipboardTokens.Count(m => string.IsNullOrWhiteSpace(m.Format))
+            + Math.Max(0, clipboardCount - primaryClipboardTokens.Count);
+
+        var clipboardIndex = 0;
+        var unnamedIndex = 0;
+
+        foreach (var token in primaryTokens)
+        {
+            switch (token)
+            {
+                case VariableToken variable when seenVariables.Add(variable.Name)
+                    && definitions.TryGetValue(variable.Name, out var def):
+                    fields.Add(CreateField(def));
+                    break;
+
+                case MacroToken macro when macro.Macro == "clipboard":
+                    var customTitle = string.IsNullOrWhiteSpace(macro.Format) ? null : macro.Format.Trim();
+                    var label = customTitle
+                        ?? (unnamedTotal <= 1 ? "Clipboard" : $"Clipboard {++unnamedIndex}");
+                    fields.Add(CreateClipboardField(clipboardIndex++, label));
+                    break;
+            }
+        }
+
+        // Append any variables or clipboard slots that only appeared in the secondary body.
+        foreach (var def in extracted.Variables)
+        {
+            if (seenVariables.Add(def.Name))
+            {
+                fields.Add(CreateField(def));
+            }
+        }
+
+        while (clipboardIndex < clipboardCount)
+        {
+            var label = unnamedTotal <= 1 ? "Clipboard" : $"Clipboard {++unnamedIndex}";
+            fields.Add(CreateClipboardField(clipboardIndex++, label));
+        }
+
+        return fields;
+    }
+
+    private static VariableFieldViewModel CreateField(VariableDefinition definition) =>
+        new(definition)
+        {
+            Text = definition.DefaultValue,
+            SelectedChoiceIndex = IndexOfDefault(definition),
+        };
+
+    private static VariableFieldViewModel CreateClipboardField(int index, string label)
+    {
+        var definition = new VariableDefinition
+        {
+            Name = VariableSubstitutor.ClipboardInputKey(index),
+            Label = label,
+            DefaultValue = string.Empty,
+            FieldType = VariableFieldType.SingleLine,
+            IsRequired = false,
+        };
+        return new VariableFieldViewModel(definition)
+        {
+            Text = string.Empty,
+            SelectedChoiceIndex = -1,
+        };
     }
 
     public TemplateRecord Record { get; }

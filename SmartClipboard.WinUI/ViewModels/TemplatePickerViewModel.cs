@@ -33,6 +33,10 @@ public sealed partial class TemplateCardItem : ObservableObject
     [ObservableProperty]
     private double actionsOpacity;
 
+    /// <summary>Prevents hidden action buttons from intercepting card clicks.</summary>
+    [ObservableProperty]
+    private bool actionsHitTestVisible;
+
     /// <summary>1–9 keycap shown while Ctrl is held; maps to the visible top 9 cards.</summary>
     [ObservableProperty]
     private string keycapText = "";
@@ -50,7 +54,7 @@ public sealed partial class TemplateCardItem : ObservableObject
 public sealed partial class TemplatePickerViewModel : ObservableObject
 {
     private readonly ITemplateRepository _repository;
-    private readonly SystemMacroResolver _macroResolver = new();
+    private readonly SystemMacroResolver _macroResolver;
     private List<TemplateSummary> _all = new();
 
     public ObservableCollection<TemplateCardItem> PinnedItems { get; } = new();
@@ -75,7 +79,11 @@ public sealed partial class TemplatePickerViewModel : ObservableObject
     /// <summary>Soft-deleted; the window shows the Undo toast and calls <see cref="RestoreAsync"/>.</summary>
     public event Action<string, string>? DeleteRequested;
 
-    public TemplatePickerViewModel(ITemplateRepository repository) => _repository = repository;
+    public TemplatePickerViewModel(ITemplateRepository repository, SystemMacroResolver? macroResolver = null)
+    {
+        _repository = repository;
+        _macroResolver = macroResolver ?? new SystemMacroResolver();
+    }
 
     /// <summary>Visible cards in activation order: pinned section first, then unpinned.</summary>
     public List<TemplateCardItem> VisibleCards => PinnedItems.Concat(UnpinnedItems).ToList();
@@ -115,7 +123,8 @@ public sealed partial class TemplatePickerViewModel : ObservableObject
             return;
         }
 
-        if (VariableParser.ExtractVariables(record).RequiresUserInput)
+        if (VariableParser.ExtractVariables(record).RequiresUserInput
+            || VariableSubstitutor.CountClipboardPlaceholders(record) > 0)
         {
             FillVariablesRequested?.Invoke(record, forcePlainText);
             return;
@@ -138,12 +147,12 @@ public sealed partial class TemplatePickerViewModel : ObservableObject
         await LoadAsync();
     }
 
-    public async Task DuplicateAsync(TemplateCardItem card)
+    public async Task<string?> DuplicateAsync(TemplateCardItem card)
     {
         var record = await _repository.GetByIdAsync(card.Id);
         if (record is null)
         {
-            return;
+            return null;
         }
 
         var copy = Clone(record);
@@ -155,6 +164,7 @@ public sealed partial class TemplatePickerViewModel : ObservableObject
         copy.UpdatedUtc = DateTimeOffset.UtcNow;
         await _repository.UpsertAsync(copy);
         await LoadAsync();
+        return copy.Id;
     }
 
     public async Task DeleteAsync(TemplateCardItem card)

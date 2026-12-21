@@ -23,6 +23,7 @@ public sealed partial class PickerListPage : Page
     private IServiceProvider _services = null!;
     private TemplatePickerWindow _window = null!;
     private TemplatePickerViewModel _viewModel = null!;
+    private TemplateCardItem? _hoveredCard;
     private bool _suppressTagEvents;
 
     public PickerListPage() => InitializeComponent();
@@ -38,9 +39,16 @@ public sealed partial class PickerListPage : Page
         {
             // Built once per page instance: GoBack re-enters OnNavigatedTo and
             // must keep the live search query and tag selection intact.
-            _viewModel = new TemplatePickerViewModel(_services.GetRequiredService<ITemplateRepository>());
+            _viewModel = new TemplatePickerViewModel(
+                _services.GetRequiredService<ITemplateRepository>(),
+                _services.GetRequiredService<SmartClipboard.Core.Variables.SystemMacroResolver>());
 
-            SearchBox.TextChanged += (_, _) => _viewModel.Query = SearchBox.Text;
+            SearchBox.TextChanged += (_, _) =>
+            {
+                var selectedId = SelectedCard?.Id;
+                _viewModel.Query = SearchBox.Text;
+                RestoreSelection(selectedId);
+            };
             TagBar.SelectionChanged += OnTagBarSelectionChanged;
             WireList(PinnedList, pinned: true);
             WireList(UnpinnedList, pinned: false);
@@ -51,7 +59,12 @@ public sealed partial class PickerListPage : Page
                 _window.ShowFillVariables(record, forcePlainText);
             _viewModel.EditRequested += id => _ = TemplateEditorWindow.EditTemplateAsync(_services, id);
             _viewModel.DeleteRequested += (id, title) =>
-                _window.ShowDeleteUndoToast(title, () => _ = _viewModel.RestoreAsync(id));
+                _window.ShowDeleteUndoToast(title, async () =>
+                {
+                    await _viewModel.RestoreAsync(id);
+                    RebuildTagBar();
+                    RestoreSelection(id);
+                });
 
             NewTemplateButton.Click += (_, _) => TemplateEditorWindow.OpenNew(_services);
             SettingsButton.Click += (_, _) => SettingsWindow.OpenOrCreate(_services);
@@ -91,6 +104,7 @@ public sealed partial class PickerListPage : Page
     {
         var selectedId = SelectedCard?.Id;
         await _viewModel.LoadAsync();
+        RebuildTagBar();
         RestoreSelection(selectedId);
     }
 
@@ -142,8 +156,10 @@ public sealed partial class PickerListPage : Page
             return;
         }
 
+        var selectedId = SelectedCard?.Id;
         _viewModel.SelectedTag = sender.SelectedItem?.Text
             ?? TemplateSearchService.AllTag;
+        RestoreSelection(selectedId);
     }
 
     private void RestoreSelection(string? id)
@@ -189,7 +205,9 @@ public sealed partial class PickerListPage : Page
         var selected = SelectedCard;
         foreach (var card in _viewModel.VisibleCards)
         {
-            card.ActionsOpacity = ReferenceEquals(card, selected) ? 1 : 0;
+            var visible = ReferenceEquals(card, selected) || ReferenceEquals(card, _hoveredCard);
+            card.ActionsOpacity = visible ? 1 : 0;
+            card.ActionsHitTestVisible = visible;
         }
     }
 
@@ -200,11 +218,28 @@ public sealed partial class PickerListPage : Page
     private static TemplateCardItem? CardOf(object sender) =>
         (sender as FrameworkElement)?.DataContext as TemplateCardItem;
 
-    private void OnPinClick(object sender, RoutedEventArgs e)
+    private void OnCardPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _hoveredCard = CardOf(sender);
+        UpdateActionsVisibility();
+    }
+
+    private void OnCardPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (ReferenceEquals(_hoveredCard, CardOf(sender)))
+        {
+            _hoveredCard = null;
+            UpdateActionsVisibility();
+        }
+    }
+
+    private async void OnPinClick(object sender, RoutedEventArgs e)
     {
         if (CardOf(sender) is { } card)
         {
-            _ = _viewModel.TogglePinAsync(card);
+            var id = card.Id;
+            await _viewModel.TogglePinAsync(card);
+            RestoreSelection(id);
         }
     }
 
@@ -216,19 +251,23 @@ public sealed partial class PickerListPage : Page
         }
     }
 
-    private void OnDuplicateClick(object sender, RoutedEventArgs e)
+    private async void OnDuplicateClick(object sender, RoutedEventArgs e)
     {
         if (CardOf(sender) is { } card)
         {
-            _ = _viewModel.DuplicateAsync(card);
+            var newId = await _viewModel.DuplicateAsync(card);
+            RebuildTagBar();
+            RestoreSelection(newId ?? card.Id);
         }
     }
 
-    private void OnDeleteClick(object sender, RoutedEventArgs e)
+    private async void OnDeleteClick(object sender, RoutedEventArgs e)
     {
         if (CardOf(sender) is { } card)
         {
-            _ = _viewModel.DeleteAsync(card);
+            await _viewModel.DeleteAsync(card);
+            RebuildTagBar();
+            RestoreSelection(null);
         }
     }
 

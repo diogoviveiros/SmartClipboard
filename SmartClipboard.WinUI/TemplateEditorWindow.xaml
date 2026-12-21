@@ -256,7 +256,7 @@
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem x:Name="MacroDateItem" Text="Date  {{@date}}" />
                                 <MenuFlyoutItem x:Name="MacroTimeItem" Text="Time  {{@time}}" />
-                                <MenuFlyoutItem x:Name="MacroClipboardItem" Text="Clipboard  {{@clipboard}}" />
+                                <MenuFlyoutItem x:Name="MacroClipboardItem" Text="Clipboard…  {{@clipboard}}" />
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>

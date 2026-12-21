@@ -1,11 +1,7 @@
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.UI.Dispatching;
 using SmartClipboard.Core;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
-using Windows.Storage.Streams;
+using SmartClipboard.Core.Variables;
 
 namespace SmartClipboard.WinUI.Services;
 
@@ -73,7 +69,6 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
     private static readonly uint PngFormat = NativeMethods.RegisterClipboardFormat("PNG");
 
     private readonly SettingsStore _settings;
-    private readonly DispatcherQueue? _dispatcher;
 
     private CancellationTokenSource? _pendingRestore;
     private ClipboardSnapshot? _pendingSnapshot;
@@ -81,8 +76,6 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
     public ClipboardSnapshotService(SettingsStore settings)
     {
         _settings = settings;
-        // Constructed on the UI thread by DI; restores are marshalled back onto it.
-        _dispatcher = DispatcherQueue.GetForCurrentThread();
     }
 
     public bool IsEnabled => _settings.Load().ClipboardPreservationEnabled;
@@ -149,15 +142,7 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
         }
 
         CancelPendingRestore();
-
-        if (_dispatcher is not null)
-        {
-            _dispatcher.TryEnqueue(() => _ = WriteSnapshotAsync(snapshot));
-        }
-        else
-        {
-            _ = WriteSnapshotAsync(snapshot);
-        }
+        Win32ClipboardWriter.WriteSnapshot(snapshot);
     }
 
     public void CancelPendingRestore()
@@ -325,127 +310,178 @@ public sealed class ClipboardSnapshotService : IClipboardSnapshotService
         }
     }
 
-    // ------------------------------------------------------------------
-    // WinRT restore
-    // ------------------------------------------------------------------
+    // Win32 clipboard writes live in Win32ClipboardWriter so both foreground and
+    // background restores succeed without WinRT's foreground-window restriction.
+}
 
-    private static async Task WriteSnapshotAsync(ClipboardSnapshot snapshot)
-    {
-        try
+/// <summary>
+/// Supplies live plain-text clipboard contents to <see cref="SystemMacroResolver"/>
+/// so <c>{{@clipboard}}</c> expands to the user's current clipboard text.
+/// </summary>
+public sealed class SnapshotClipboardTextProvider(IClipboardSnapshotService snapshots) : IClipboardTextProvider
+{
+    public string GetPlainText() => snapshots.Capture()?.Text ?? string.Empty;
+}
+
+/// <summary>
+/// Win32 <c>OpenClipboard</c> / <c>SetClipboardData</c> writer with retry and
+/// Windows Clipboard History / Cloud exclusion markers. Unlike WinRT
+/// <c>Clipboard.SetContentWithOptions</c>, this succeeds reliably even after the
+/// Picker window has hidden or from a delayed background restore timer.
+/// </summary>
+internal static class Win32ClipboardWriter
+{
+    private const int OpenClipboardAttempts = 10;
+    private const int OpenClipboardBackoffMs = 15;
+
+    private static readonly uint HtmlFormat = NativeMethods.RegisterClipboardFormat("HTML Format");
+    private static readonly uint RtfFormat = NativeMethods.RegisterClipboardFormat("Rich Text Format");
+    private static readonly uint PngFormat = NativeMethods.RegisterClipboardFormat("PNG");
+    private static readonly uint ExcludeMonitorFormat =
+        NativeMethods.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+    private static readonly uint CanIncludeInHistoryFormat =
+        NativeMethods.RegisterClipboardFormat("CanIncludeInClipboardHistory");
+    private static readonly uint CanUploadToCloudFormat =
+        NativeMethods.RegisterClipboardFormat("CanUploadToCloudClipboard");
+
+    public static bool WriteTemplate(string? cfHtml, string plainText) =>
+        TryWithClipboard(() =>
         {
-            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            var wrote = false;
+            if (!string.IsNullOrEmpty(cfHtml) && HtmlFormat != 0)
+            {
+                wrote |= SetBytes(HtmlFormat, Encoding.UTF8.GetBytes(cfHtml + "\0"));
+            }
+
+            wrote |= SetBytes(NativeMethods.CF_UNICODETEXT, Encoding.Unicode.GetBytes((plainText ?? string.Empty) + "\0"));
+            return wrote;
+        });
+
+    public static bool WriteSnapshot(ClipboardSnapshot snapshot) =>
+        TryWithClipboard(() =>
+        {
+            var wrote = false;
             if (snapshot.Text is not null)
             {
-                package.SetText(snapshot.Text);
+                wrote |= SetBytes(NativeMethods.CF_UNICODETEXT, Encoding.Unicode.GetBytes(snapshot.Text + "\0"));
             }
 
-            if (snapshot.Html is not null)
+            if (snapshot.Html is not null && HtmlFormat != 0)
             {
-                package.SetHtmlFormat(snapshot.Html);
+                wrote |= SetBytes(HtmlFormat, Encoding.UTF8.GetBytes(snapshot.Html + "\0"));
             }
 
-            if (snapshot.Rtf is not null)
+            if (snapshot.Rtf is not null && RtfFormat != 0)
             {
-                package.SetData("Rich Text Format", snapshot.Rtf);
+                wrote |= SetBytes(RtfFormat, Encoding.UTF8.GetBytes(snapshot.Rtf + "\0"));
             }
 
-            if (snapshot.ImageBytes is not null && TryCreateBitmapReference(snapshot.ImageBytes, snapshot.ImageIsPng, out var bitmap))
+            if (snapshot.ImageBytes is { Length: > 0 })
             {
-                package.SetBitmap(bitmap!);
+                var format = snapshot.ImageIsPng ? PngFormat : NativeMethods.CF_DIB;
+                if (format != 0)
+                {
+                    wrote |= SetBytes(format, snapshot.ImageBytes);
+                }
             }
 
             if (snapshot.FileDrop is { Count: > 0 })
             {
-                var items = await ResolveStorageItemsAsync(snapshot.FileDrop).ConfigureAwait(false);
-                if (items.Count > 0)
+                wrote |= SetBytes(NativeMethods.CF_HDROP, BuildDropFiles(snapshot.FileDrop));
+            }
+
+            WriteHistoryExclusionMarkers();
+            return wrote;
+        });
+
+    private static bool TryWithClipboard(Func<bool> write)
+    {
+        for (var attempt = 1; attempt <= OpenClipboardAttempts; attempt++)
+        {
+            if (NativeMethods.OpenClipboard(nint.Zero))
+            {
+                try
                 {
-                    package.SetStorageItems(items);
+                    if (!NativeMethods.EmptyClipboard())
+                    {
+                        return false;
+                    }
+
+                    return write();
+                }
+                finally
+                {
+                    NativeMethods.CloseClipboard();
                 }
             }
 
-            Clipboard.SetContentWithOptions(
-                package,
-                new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
-            Clipboard.Flush();
+            Thread.Sleep(OpenClipboardBackoffMs);
         }
-        catch
+
+        return false;
+    }
+
+    private static void WriteHistoryExclusionMarkers()
+    {
+        var zeroDword = new byte[4];
+        if (ExcludeMonitorFormat != 0)
         {
-            // Restoration is best effort: a locked or poisoned clipboard must never crash the shell.
+            SetBytes(ExcludeMonitorFormat, zeroDword);
+        }
+
+        if (CanIncludeInHistoryFormat != 0)
+        {
+            SetBytes(CanIncludeInHistoryFormat, zeroDword);
+        }
+
+        if (CanUploadToCloudFormat != 0)
+        {
+            SetBytes(CanUploadToCloudFormat, zeroDword);
         }
     }
 
-    /// <summary>Resolves snapshot file paths to storage items, silently skipping vanished ones.</summary>
-    private static async Task<List<IStorageItem>> ResolveStorageItemsAsync(IReadOnlyList<string> paths)
+    private static bool SetBytes(uint format, byte[] bytes)
     {
-        var items = new List<IStorageItem>();
-        foreach (var path in paths)
-        {
-            try
-            {
-                if (Directory.Exists(path))
-                {
-                    items.Add(await StorageFolder.GetFolderFromPathAsync(path));
-                }
-                else if (File.Exists(path))
-                {
-                    items.Add(await StorageFile.GetFileFromPathAsync(path));
-                }
-            }
-            catch
-            {
-                // Vanished or inaccessible path: restore the remaining drops.
-            }
-        }
-
-        return items;
-    }
-
-    private static bool TryCreateBitmapReference(byte[] imageBytes, bool isPng, out RandomAccessStreamReference? bitmap)
-    {
-        bitmap = null;
-        var bytes = isPng ? imageBytes : DibToBmp(imageBytes);
-        if (bytes is null)
+        var hMem = NativeMethods.GlobalAlloc(NativeMethods.GMEM_MOVEABLE, (UIntPtr)bytes.Length);
+        if (hMem == nint.Zero)
         {
             return false;
         }
 
-        var stream = new InMemoryRandomAccessStream();
-        using (var writer = stream.AsStreamForWrite())
+        var ptr = NativeMethods.GlobalLock(hMem);
+        if (ptr == nint.Zero)
         {
-            writer.Write(bytes, 0, bytes.Length);
-            writer.Flush();
+            NativeMethods.GlobalFree(hMem);
+            return false;
         }
 
-        stream.Seek(0);
-        bitmap = RandomAccessStreamReference.CreateFromStream(stream);
+        try
+        {
+            Marshal.Copy(bytes, 0, ptr, bytes.Length);
+        }
+        finally
+        {
+            NativeMethods.GlobalUnlock(hMem);
+        }
+
+        if (NativeMethods.SetClipboardData(format, hMem) == nint.Zero)
+        {
+            NativeMethods.GlobalFree(hMem);
+            return false;
+        }
+
+        // Windows owns hMem once SetClipboardData succeeds.
         return true;
     }
 
-    /// <summary>
-    /// Prepends the 14-byte BMP file header to raw CF_DIB bytes so the Windows
-    /// imaging codecs can decode the screenshot as a bitmap.
-    /// </summary>
-    private static byte[]? DibToBmp(byte[] dib)
+    private static byte[] BuildDropFiles(IReadOnlyList<string> paths)
     {
-        if (dib.Length < 40)
-        {
-            return null;
-        }
-
-        var headerSize = BitConverter.ToInt32(dib, 0); // biSize
-        var bitCount = BitConverter.ToUInt16(dib, 14); // biBitCount
-        var clrUsed = BitConverter.ToInt32(dib, 32);   // biClrUsed
-        var paletteBytes = clrUsed > 0 ? clrUsed * 4 : bitCount <= 8 ? 1 << bitCount << 2 : 0;
-
-        var header = new byte[14];
-        header[0] = (byte)'B';
-        header[1] = (byte)'M';
-        BitConverter.GetBytes(14 + dib.Length).CopyTo(header, 2);          // bfSize
-        BitConverter.GetBytes(14 + headerSize + paletteBytes).CopyTo(header, 10); // bfOffBits
-
-        var bmp = new byte[header.Length + dib.Length];
-        header.CopyTo(bmp, 0);
-        dib.CopyTo(bmp, header.Length);
-        return bmp;
+        // DROPFILES header (20 bytes): pFiles=20, pt=(0,0), fNC=0, fWide=1.
+        var pathBytes = Encoding.Unicode.GetBytes(string.Join("\0", paths) + "\0\0");
+        var buffer = new byte[20 + pathBytes.Length];
+        BitConverter.GetBytes(20).CopyTo(buffer, 0);
+        BitConverter.GetBytes(1).CopyTo(buffer, 16);
+        pathBytes.CopyTo(buffer, 20);
+        return buffer;
     }
 }

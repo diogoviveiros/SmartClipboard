@@ -82,8 +82,11 @@ public sealed class Win32InputService : IWin32InputService
 
     public async Task SendPasteAsync(nint targetHwnd, CancellationToken cancellationToken = default)
     {
-        await RestoreFocusAsync(targetHwnd, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await RestoreFocusAsync(targetHwnd, settleTimeoutMs: 200, cancellationToken: cancellationToken).ConfigureAwait(false);
         await WaitForModifiersReleasedAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Brief pause after foreground switches so Electron/Office/WinUI targets
+        // finish routing focus back to their inner edit control before Ctrl + V.
+        await Task.Delay(25, cancellationToken).ConfigureAwait(false);
         SendCtrlChord(NativeMethods.VK_V);
     }
 

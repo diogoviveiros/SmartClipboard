@@ -8,7 +8,12 @@
         <!-- Fluent card: 1-line title, variable-count pill, paste-mode icon,
              2-line ellipsized preview, hover/focus-revealed actions, Ctrl keycap. -->
         <DataTemplate x:Key="CardTemplate" x:DataType="vm:TemplateCardItem">
-            <Grid Padding="6,8" ColumnSpacing="8">
+            <Grid
+                Padding="6,8"
+                ColumnSpacing="8"
+                Background="Transparent"
+                PointerEntered="OnCardPointerEntered"
+                PointerExited="OnCardPointerExited">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -54,7 +59,8 @@
                         Grid.Column="3"
                         Orientation="Horizontal"
                         Spacing="2"
-                        Opacity="{x:Bind ActionsOpacity, Mode=OneWay}">
+                        Opacity="{x:Bind ActionsOpacity, Mode=OneWay}"
+                        IsHitTestVisible="{x:Bind ActionsHitTestVisible, Mode=OneWay}">
                         <Button
                             Tag="{Binding}"
                             Click="OnPinClick"

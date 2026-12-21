@@ -137,7 +137,11 @@ public sealed partial class TemplatePickerWindow : WindowEx
             _settings.PickerAnchorMode,
             size,
             _isFlyoutPinned ? _lastPinnedPosition : null);
-        TargetHwnd = placement.TargetHwnd;
+        var selfHwnd = this.GetWindowHandle();
+        if (placement.TargetHwnd != nint.Zero && placement.TargetHwnd != selfHwnd)
+        {
+            TargetHwnd = placement.TargetHwnd;
+        }
 
         AppWindow.Resize(size);
         AppWindow.Move(placement.Position);
@@ -181,13 +185,36 @@ public sealed partial class TemplatePickerWindow : WindowEx
     /// </summary>
     public async void PasteResolvedAsync(TemplateRecord record, SubstitutionResult resolved, bool forcePlainText)
     {
-        if (!IsFlyoutPinned)
+        try
         {
-            HidePicker();
-        }
+            var targetHwnd = TargetHwnd;
+            // Transfer foreground focus to the target while the Picker still holds
+            // foreground permission, then hide the Picker (if unpinned) before pasting.
+            if (targetHwnd != nint.Zero)
+            {
+                NativeMethods.SetForegroundWindow(targetHwnd);
+            }
 
-        var executor = _services.GetRequiredService<IPasteExecutor>();
-        await executor.PasteAsync(TargetHwnd, record, resolved, forcePlainText);
+            if (!IsFlyoutPinned)
+            {
+                HidePicker();
+                ShowList();
+            }
+
+            var executor = _services.GetRequiredService<IPasteExecutor>();
+            await executor.PasteAsync(targetHwnd, record, resolved, forcePlainText);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var logPath = Path.Combine(Path.GetTempPath(), "smartclipboard-startup.log");
+                File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss.fff}] PASTE ERROR: {ex}{Environment.NewLine}");
+            }
+            catch
+            {
+            }
+        }
     }
 
     /// <summary>Delete confirmation toast with a working Undo (floating-toasts spec).</summary>

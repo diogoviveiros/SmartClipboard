@@ -45,6 +45,38 @@ public static partial class VariableSubstitutor
         RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex ChipWrapperPattern();
 
+    /// <summary>Input-dictionary key for the 0-based <paramref name="occurrenceIndex"/>th <c>{{@clipboard}}</c> placeholder.</summary>
+    public static string ClipboardInputKey(int occurrenceIndex) => $"@clipboard#{occurrenceIndex}";
+
+    /// <summary>
+    /// Counts how many <c>{{@clipboard}}</c> placeholders appear in <paramref name="template"/>
+    /// (taking the max across Rich Text and Plain Text bodies so both stay aligned).
+    /// Returns 0 when <see cref="TemplateRecord.EnableVariables"/> is false.
+    /// </summary>
+    public static int CountClipboardPlaceholders(TemplateRecord template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (!template.EnableVariables)
+        {
+            return 0;
+        }
+
+        var htmlCount = VariableScanner.Scan(UnwrapChips(template.HtmlBody))
+            .OfType<MacroToken>()
+            .Count(m => m.Macro == "clipboard");
+        var plainCount = VariableScanner.Scan(template.PlainTextBody)
+            .OfType<MacroToken>()
+            .Count(m => m.Macro == "clipboard");
+        return Math.Max(htmlCount, plainCount);
+    }
+
+    /// <summary>
+    /// Scans <paramref name="html"/> after stripping TipTap chip wrapper spans so
+    /// callers can inspect tokens in appearance order.
+    /// </summary>
+    public static IReadOnlyList<TemplateToken> ScanHtmlBody(string html) =>
+        VariableScanner.Scan(UnwrapChips(html ?? string.Empty));
+
     /// <summary>
     /// Resolves both template bodies. When Enable Variables is off, the bodies are
     /// returned verbatim with no parsing at all.
@@ -104,6 +136,7 @@ public static partial class VariableSubstitutor
         var snapshot = macroResolver.CreateSnapshot(CollectMacros(tokens));
 
         var segments = new List<PreviewSegment>(tokens.Count);
+        var clipboardIndex = 0;
         foreach (var token in tokens)
         {
             switch (token)
@@ -115,7 +148,9 @@ public static partial class VariableSubstitutor
                     break;
 
                 case MacroToken macro:
-                    segments.Add(new PreviewSegment(PreviewSegmentKind.Substituted, snapshot.Resolve(macro)));
+                    segments.Add(new PreviewSegment(
+                        PreviewSegmentKind.Substituted,
+                        ResolveMacroValue(macro, ref clipboardIndex, inputs, snapshot)));
                     break;
 
                 default:
@@ -134,6 +169,7 @@ public static partial class VariableSubstitutor
         MacroSnapshot snapshot)
     {
         var builder = new StringBuilder();
+        var clipboardIndex = 0;
         foreach (var token in tokens)
         {
             switch (token)
@@ -144,7 +180,8 @@ public static partial class VariableSubstitutor
                     break;
 
                 case MacroToken macro:
-                    builder.Append(HtmlEscapeHelper.EscapeForHtml(snapshot.Resolve(macro)));
+                    builder.Append(HtmlEscapeHelper.EscapeForHtml(
+                        ResolveMacroValue(macro, ref clipboardIndex, inputs, snapshot)));
                     break;
 
                 default:
@@ -163,6 +200,7 @@ public static partial class VariableSubstitutor
         MacroSnapshot snapshot)
     {
         var builder = new StringBuilder();
+        var clipboardIndex = 0;
         foreach (var token in tokens)
         {
             switch (token)
@@ -172,7 +210,7 @@ public static partial class VariableSubstitutor
                     break;
 
                 case MacroToken macro:
-                    builder.Append(snapshot.Resolve(macro));
+                    builder.Append(ResolveMacroValue(macro, ref clipboardIndex, inputs, snapshot));
                     break;
 
                 default:
@@ -182,6 +220,29 @@ public static partial class VariableSubstitutor
         }
 
         return builder.ToString();
+    }
+
+    private static string ResolveMacroValue(
+        MacroToken macro,
+        ref int clipboardIndex,
+        IReadOnlyDictionary<string, string?> inputs,
+        MacroSnapshot snapshot)
+    {
+        if (macro.Macro == "clipboard")
+        {
+            var indexedKey = ClipboardInputKey(clipboardIndex++);
+            if (inputs.TryGetValue(indexedKey, out var indexedValue))
+            {
+                return indexedValue ?? "";
+            }
+
+            if (inputs.TryGetValue("@clipboard", out var sharedValue))
+            {
+                return sharedValue ?? "";
+            }
+        }
+
+        return snapshot.Resolve(macro);
     }
 
     private static IEnumerable<MacroToken> CollectMacros(params IReadOnlyList<TemplateToken>[] tokenLists) =>

@@ -7,6 +7,7 @@ using SmartClipboard.Core;
 using SmartClipboard.Core.Html;
 using SmartClipboard.Core.Storage;
 using SmartClipboard.Core.Templates;
+using SmartClipboard.Core.Variables;
 using SmartClipboard.WinUI.Services;
 
 namespace SmartClipboard.WinUI;
@@ -92,6 +93,9 @@ public partial class App : Application
         services.AddSingleton<CaretPositioningService>();
         services.AddSingleton<IWin32InputService, Win32InputService>();
         services.AddSingleton<IClipboardSnapshotService, ClipboardSnapshotService>();
+        services.AddSingleton<IClipboardTextProvider, SnapshotClipboardTextProvider>();
+        services.AddSingleton(sp => new SystemMacroResolver(
+            clipboardText: sp.GetRequiredService<IClipboardTextProvider>()));
         services.AddSingleton<QuickCaptureService>();
         services.AddSingleton<IPasteExecutor, AutoPasteService>();
         return services.BuildServiceProvider();

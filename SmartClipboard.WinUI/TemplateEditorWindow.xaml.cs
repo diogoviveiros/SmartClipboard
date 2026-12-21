@@ -220,6 +220,7 @@ public sealed partial class TemplateEditorWindow : WindowEx
             {
                 case "save":
                     await _viewModel.SaveAsync();
+                    CloseWindow();
                     break;
                 case "insertVariable":
                     _viewModel.RequestInsertVariable();
@@ -615,7 +616,7 @@ public sealed partial class TemplateEditorWindow : WindowEx
         InsertVariableItem.Click += (_, _) => _viewModel.RequestInsertVariable();
         MacroDateItem.Click += (_, _) => _viewModel.InsertSystemMacro("date");
         MacroTimeItem.Click += (_, _) => _viewModel.InsertSystemMacro("time");
-        MacroClipboardItem.Click += (_, _) => _viewModel.InsertSystemMacro("clipboard");
+        MacroClipboardItem.Click += async (_, _) => await PromptClipboardTitleAsync();
 
         AlignLeftButton.Click += (_, _) => _viewModel.SetAlignment("left");
         AlignCenterButton.Click += (_, _) => _viewModel.SetAlignment("center");
@@ -639,7 +640,11 @@ public sealed partial class TemplateEditorWindow : WindowEx
 
     private void WireFooter()
     {
-        SaveButton.Click += async (_, _) => await _viewModel.SaveAsync();
+        SaveButton.Click += async (_, _) =>
+        {
+            await _viewModel.SaveAsync();
+            CloseWindow();
+        };
         CopyButton.Click += (_, _) => _viewModel.CopyToClipboard();
         CancelButton.Click += async (_, _) => await RequestCloseAsync();
     }
@@ -718,6 +723,42 @@ public sealed partial class TemplateEditorWindow : WindowEx
             == ContentDialogResult.Primary)
         {
             _viewModel.InsertVariable(input.Text);
+            if (_viewModel.Surface == EditorSurface.RichText)
+            {
+                EditorWebView.Focus(FocusState.Programmatic);
+            }
+        }
+    }
+
+    private async Task PromptClipboardTitleAsync()
+    {
+        var input = new TextBox
+        {
+            Header = "Title (optional)",
+            PlaceholderText = "e.g. Error Message (leave blank for Clipboard 1, 2, 3…)",
+        };
+        input.Loaded += (_, _) => input.Focus(FocusState.Programmatic);
+
+        if (await ShowDialogAsync("Insert Clipboard Section", input, "Insert", null, "Cancel")
+            == ContentDialogResult.Primary)
+        {
+            // Strip braces/newlines so the optional title stays valid inside {{@clipboard:...}}.
+            var title = input.Text
+                .Replace("{", string.Empty)
+                .Replace("}", string.Empty)
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Trim();
+            if (title.Length > SmartClipboard.Core.Variables.VariableScanner.MaxVariableNameLength)
+            {
+                title = title[..SmartClipboard.Core.Variables.VariableScanner.MaxVariableNameLength].TrimEnd();
+            }
+
+            _viewModel.InsertSystemMacro("clipboard", title.Length > 0 ? title : null);
+            if (_viewModel.Surface == EditorSurface.RichText)
+            {
+                EditorWebView.Focus(FocusState.Programmatic);
+            }
         }
     }
 

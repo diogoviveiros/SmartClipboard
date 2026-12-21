@@ -1,7 +1,7 @@
 using SmartClipboard.Core;
+using SmartClipboard.Core.Html;
 using SmartClipboard.Core.Templates;
 using SmartClipboard.Core.Variables;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace SmartClipboard.WinUI.Services;
 
@@ -17,13 +17,11 @@ public sealed class AutoPasteService : IPasteExecutor
 {
     private readonly IWin32InputService _input;
     private readonly IClipboardSnapshotService _snapshots;
-    private readonly SettingsStore _settings;
 
-    public AutoPasteService(IWin32InputService input, IClipboardSnapshotService snapshots, SettingsStore settings)
+    public AutoPasteService(IWin32InputService input, IClipboardSnapshotService snapshots)
     {
         _input = input;
         _snapshots = snapshots;
-        _settings = settings;
     }
 
     public async Task PasteAsync(
@@ -33,30 +31,24 @@ public sealed class AutoPasteService : IPasteExecutor
         bool forcePlainText,
         CancellationToken cancellationToken = default)
     {
-        var settings = _settings.Load();
-        var prior = settings.ClipboardPreservationEnabled ? _snapshots.Capture() : null;
+        // Ensure no earlier delayed restore overwrites the newly selected template.
+        _snapshots.CancelPendingRestore();
 
-        var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
         var useHtml = !forcePlainText
             && template.PasteMode == PasteMode.RichTextHtml
             && !string.IsNullOrEmpty(resolved.ResolvedHtml);
-        if (useHtml)
+        var cfHtml = useHtml ? CfHtmlFormatter.WrapFragment(resolved.ResolvedHtml) : null;
+
+        // Win32 OpenClipboard/SetClipboardData works reliably even after the
+        // Picker window hides (WinRT Clipboard.SetContentWithOptions silently
+        // returns false when the calling app is not foreground).
+        // The resolved selection stays on the clipboard so subsequent Ctrl + V
+        // pastes also insert it.
+        if (!Win32ClipboardWriter.WriteTemplate(cfHtml, resolved.ResolvedPlainText))
         {
-            // Properly framed CF_HTML (byte-accurate offsets + fragment markers) for
-            // Outlook/Teams/Word, with the plain-text fallback for terminals below.
-            package.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(resolved.ResolvedHtml));
+            return;
         }
 
-        package.SetText(resolved.ResolvedPlainText);
-        Clipboard.SetContentWithOptions(
-            package,
-            new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
-        Clipboard.Flush(); // commit before the target app reads it
-
         await _input.SendPasteAsync(targetHwnd, cancellationToken).ConfigureAwait(false);
-
-        // Delayed restore keeps the template on the clipboard long enough for slow
-        // Electron/Office consumers to read it, then gives the user's item back.
-        _snapshots.ScheduleRestore(prior);
     }
 }

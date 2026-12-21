@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -37,7 +38,10 @@ public sealed partial class FillVariablesPage : Page
         base.OnNavigatedTo(e);
         var nav = (TemplatePickerWindow.PairNavArg)e.Parameter;
         _window = nav.Context.Window;
-        _viewModel = new FillVariablesViewModel(nav.Fill.Record, nav.Fill.ForcePlainText);
+        _viewModel = new FillVariablesViewModel(
+            nav.Fill.Record,
+            nav.Fill.ForcePlainText,
+            nav.Context.Services.GetRequiredService<SystemMacroResolver>());
 
         PageTitle.Text = _viewModel.Title;
         _accentBrush = new SolidColorBrush((Color)Application.Current.Resources["SystemAccentColor"]);
@@ -50,8 +54,15 @@ public sealed partial class FillVariablesPage : Page
         // First field auto-focused per the inline-fill-variables spec.
         DispatcherQueue.TryEnqueue(() =>
         {
-            (_controls.Values.FirstOrDefault() as TextBox)?.Focus(FocusState.Programmatic);
-            (_controls.Values.FirstOrDefault() as ComboBox)?.Focus(FocusState.Programmatic);
+            if (_controls.Values.FirstOrDefault() is TextBox firstBox)
+            {
+                firstBox.Focus(FocusState.Programmatic);
+                firstBox.SelectAll();
+            }
+            else if (_controls.Values.FirstOrDefault() is ComboBox firstCombo)
+            {
+                firstCombo.Focus(FocusState.Programmatic);
+            }
         });
     }
 
@@ -104,6 +115,7 @@ public sealed partial class FillVariablesPage : Page
             Header = field.IsRequired ? $"{field.Label} (Required)" : field.Label,
             Text = field.DefaultValue,
         };
+        box.GotFocus += (_, _) => box.SelectAll();
         box.TextChanged += (_, _) =>
         {
             field.Text = box.Text;

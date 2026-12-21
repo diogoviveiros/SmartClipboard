@@ -45,10 +45,11 @@ internal static partial class NativeMethods
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint MAPVK_VK_TO_VSC = 0;
 
-    // Clipboard formats (winuser.h) and registered format names
+    // Clipboard formats (winuser.h) and global memory flags (winbase.h)
     public const uint CF_DIB = 8;
     public const uint CF_UNICODETEXT = 13;
     public const uint CF_HDROP = 15;
+    public const uint GMEM_MOVEABLE = 0x0002;
 
     // Caret / cursor queries (winuser.h)
     [DllImport("user32.dll")]
@@ -121,10 +122,22 @@ internal static partial class NativeMethods
     public static extern bool CloseClipboard();
 
     [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool EmptyClipboard();
+
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr GetClipboardData(uint uFormat);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern uint RegisterClipboardFormat(string lpszFormat);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr GlobalFree(IntPtr hMem);
 
     [DllImport("kernel32.dll")]
     public static extern UIntPtr GlobalSize(IntPtr hMem);

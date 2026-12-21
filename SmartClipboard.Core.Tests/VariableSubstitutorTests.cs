@@ -189,6 +189,66 @@ public sealed class VariableSubstitutorTests
 
         Assert.Equal("Hi Ada", result.ResolvedPlainText);
     }
+
+    [Fact]
+    public void MultipleClipboardPlaceholders_ReplaceEachOccurrenceIndependently()
+    {
+        var template = new TemplateRecord
+        {
+            HtmlBody = "<p>First: <span data-sc-macro=\"clipboard\">{{@clipboard}}</span>, Second: <span data-sc-macro=\"clipboard\">{{@clipboard}}</span></p>",
+            PlainTextBody = "First: {{@clipboard}}, Second: {{@clipboard}}",
+        };
+        var inputs = new Dictionary<string, string?>
+        {
+            [VariableSubstitutor.ClipboardInputKey(0)] = "Alpha <1>",
+            [VariableSubstitutor.ClipboardInputKey(1)] = "Beta & 2",
+        };
+
+        Assert.Equal(2, VariableSubstitutor.CountClipboardPlaceholders(template));
+        var result = VariableSubstitutor.Resolve(template, inputs, Resolver(new FixedClipboardTextProvider("Original")));
+
+        Assert.Equal("<p>First: Alpha &lt;1&gt;, Second: Beta &amp; 2</p>", result.ResolvedHtml);
+        Assert.Equal("First: Alpha <1>, Second: Beta & 2", result.ResolvedPlainText);
+    }
+
+    [Fact]
+    public void LivePreviewSegments_ReflectClipboardOverrides()
+    {
+        var template = new TemplateRecord
+        {
+            PlainTextBody = "A={{@clipboard}}, B={{@clipboard}}",
+        };
+        var inputs = new Dictionary<string, string?>
+        {
+            [VariableSubstitutor.ClipboardInputKey(0)] = "One",
+            [VariableSubstitutor.ClipboardInputKey(1)] = "Two",
+        };
+
+        var segments = VariableSubstitutor.BuildLivePreviewSegments(template, inputs, Resolver());
+
+        Assert.Equal("A=One, B=Two", string.Concat(segments.Select(s => s.Text)));
+    }
+
+    [Fact]
+    public void NamedClipboardPlaceholders_ResolveIndependently()
+    {
+        var template = new TemplateRecord
+        {
+            HtmlBody = "<p><span data-sc-macro=\"clipboard\" data-sc-format=\"Customer\">{{@clipboard:Customer}}</span>: <span data-sc-macro=\"clipboard\">{{@clipboard}}</span></p>",
+            PlainTextBody = "{{@clipboard:Customer}}: {{@clipboard}}",
+        };
+        var inputs = new Dictionary<string, string?>
+        {
+            [VariableSubstitutor.ClipboardInputKey(0)] = "Contoso",
+            [VariableSubstitutor.ClipboardInputKey(1)] = "Ticket #42",
+        };
+
+        Assert.Equal(2, VariableSubstitutor.CountClipboardPlaceholders(template));
+        var result = VariableSubstitutor.Resolve(template, inputs, Resolver());
+
+        Assert.Equal("<p>Contoso: Ticket #42</p>", result.ResolvedHtml);
+        Assert.Equal("Contoso: Ticket #42", result.ResolvedPlainText);
+    }
 }
 
 public sealed class LivePreviewSegmentTests

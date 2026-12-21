@@ -129,9 +129,11 @@ public static class VariableScanner
 
                 // Only the three known macros become tokens; typos like {{@dte}}
                 // stay literal so future macros and stray text never crash.
+                // Clipboard macros accept an optional custom prompt title via {{@clipboard:Title}}.
                 var known = name.Equals("date", StringComparison.OrdinalIgnoreCase)
                     || name.Equals("time", StringComparison.OrdinalIgnoreCase)
-                    || (name.Equals("clipboard", StringComparison.OrdinalIgnoreCase) && format is null);
+                    || (name.Equals("clipboard", StringComparison.OrdinalIgnoreCase)
+                        && (format is null || format.Length <= MaxVariableNameLength));
                 if (!known)
                 {
                     return false;

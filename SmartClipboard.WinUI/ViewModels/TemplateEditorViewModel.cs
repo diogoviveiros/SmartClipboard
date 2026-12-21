@@ -1,8 +1,11 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SmartClipboard.Core.Html;
 using SmartClipboard.Core.Templates;
+using SmartClipboard.Core.Variables;
 
 namespace SmartClipboard.WinUI.ViewModels;
 
@@ -32,6 +35,7 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
     private string _richPlainText = "";
     private bool _isLoadingDocument;
     private bool _awaitingHtmlSourceSnapshot;
+    private TaskCompletionSource<bool>? _saveSnapshotTcs;
     private string _baseTheme = "dark";
 
     /// <summary>JSON string to post into the WebView2 host.</summary>
@@ -177,7 +181,11 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
         Tags = new List<string>(record.Tags);
         Variables.Clear();
         Variables.AddRange(record.Variables);
-        HtmlBody = record.HtmlBody;
+        HtmlBody = record.PasteMode == PasteMode.RichTextHtml
+            && string.IsNullOrWhiteSpace(record.HtmlBody)
+            && !string.IsNullOrWhiteSpace(record.PlainTextBody)
+            ? PlainTextToRichHtml(record.PlainTextBody)
+            : record.HtmlBody;
         _richPlainText = record.PlainTextBody;
         MonospaceText = record.PasteMode == PasteMode.PlainTextCode
             ? record.PlainTextBody
@@ -208,6 +216,7 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
             return;
         }
 
+        HtmlBody = HtmlChipPromoter.Promote(HtmlBody, Variables);
         _isLoadingDocument = true;
         Post(new { type = "loadDocument", html = HtmlBody });
         _isLoadingDocument = false;
@@ -300,6 +309,7 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
 
         if (Surface != EditorSurface.RichText)
         {
+            _saveSnapshotTcs?.TrySetResult(true);
             return;
         }
 
@@ -309,6 +319,8 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
         {
             IsDirty = true;
         }
+
+        _saveSnapshotTcs?.TrySetResult(true);
     }
 
     private void HandleSelectionStateChanged(JsonElement root)
@@ -440,9 +452,16 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
             case PasteMode.RichTextHtml:
                 if (Surface == EditorSurface.PlainText)
                 {
-                    // Plain → Rich: keep whatever the user typed as plain text.
-                    _richPlainText = MonospaceText;
-                    HtmlBody = $"<p>{HtmlEncodeLines(MonospaceText)}</p>";
+                    // If the user switched Rich → Plain → Rich without changing the text,
+                    // keep the in-memory HtmlBody intact (preserves rich formatting & chips).
+                    // Otherwise convert plain text into HTML while promoting {{@macro}} and
+                    // {{$var}} tokens back into TipTap chip spans.
+                    if (!string.Equals(MonospaceText, _richPlainText, StringComparison.Ordinal)
+                        || string.IsNullOrEmpty(HtmlBody))
+                    {
+                        _richPlainText = MonospaceText;
+                        HtmlBody = PlainTextToRichHtml(MonospaceText);
+                    }
                 }
 
                 Surface = EditorSurface.RichText;
@@ -458,8 +477,9 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
     {
         if (IsEditingHtmlSource)
         {
-            // Apply edited markup: sanitize before it can touch TipTap again.
-            HtmlBody = _sanitizer.Sanitize(MonospaceText);
+            // Apply edited markup: sanitize before it can touch TipTap again,
+            // and promote any bare {{@macro}} / {{$var}} tokens into chip spans.
+            HtmlBody = HtmlChipPromoter.Promote(_sanitizer.Sanitize(MonospaceText), Variables);
             IsEditingHtmlSource = false;
             Surface = EditorSurface.RichText;
             _isLoadingDocument = true;
@@ -528,15 +548,17 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
         MarkDirty();
     }
 
-    public void InsertSystemMacro(string macro)
+    public void InsertSystemMacro(string macro, string? format = null)
     {
+        var cleanFormat = string.IsNullOrWhiteSpace(format) ? null : format.Trim();
         if (Surface == EditorSurface.PlainText)
         {
-            InsertVariablePlainRequested?.Invoke($"@{macro}");
+            var token = cleanFormat is null ? $"@{macro}" : $"@{macro}:{cleanFormat}";
+            InsertVariablePlainRequested?.Invoke(token);
             return;
         }
 
-        SendCommand("insertMacroChip", new { macro });
+        SendCommand("insertMacroChip", new { macro, format = cleanFormat });
         MarkDirty();
     }
 
@@ -591,6 +613,16 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
 
     public async Task<TemplateRecord> SaveAsync()
     {
+        // Flush any pending 150 ms debounced edits from TipTap before saving.
+        if (Surface == EditorSurface.RichText && IsEditorReady)
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _saveSnapshotTcs = tcs;
+            Post(new { type = "requestSnapshot" });
+            await Task.WhenAny(tcs.Task, Task.Delay(250));
+            _saveSnapshotTcs = null;
+        }
+
         var plainBody = PasteMode == PasteMode.PlainTextCode
             ? MonospaceText
             : _richPlainText;
@@ -697,8 +729,78 @@ public sealed partial class TemplateEditorViewModel : ObservableObject
     private static string Truncate(string text, int max) =>
         text.Length <= max ? text : text[..max].TrimEnd() + "…";
 
+    private string PlainTextToRichHtml(string text)
+    {
+        var sb = new StringBuilder("<p>");
+        foreach (var token in VariableScanner.Scan(text ?? string.Empty))
+        {
+            switch (token)
+            {
+                case MacroToken macro:
+                    sb.Append("<span data-sc-macro=\"")
+                        .Append(WebUtility.HtmlEncode(macro.Macro))
+                        .Append('"');
+                    if (!string.IsNullOrEmpty(macro.Format))
+                    {
+                        sb.Append(" data-sc-format=\"")
+                            .Append(WebUtility.HtmlEncode(macro.Format))
+                            .Append('"');
+                    }
+
+                    sb.Append(" class=\"sc-chip sc-chip-macro\">")
+                        .Append(WebUtility.HtmlEncode(macro.Text))
+                        .Append("</span>");
+                    break;
+
+                case VariableToken variable:
+                    sb.Append("<span data-sc-var=\"")
+                        .Append(WebUtility.HtmlEncode(variable.Name))
+                        .Append('"');
+                    var stored = Variables.FirstOrDefault(
+                        v => string.Equals(v.Name, variable.Name, StringComparison.OrdinalIgnoreCase));
+                    if (stored is not null)
+                    {
+                        if (!string.IsNullOrEmpty(stored.DefaultValue))
+                        {
+                            sb.Append(" data-sc-default=\"")
+                                .Append(WebUtility.HtmlEncode(stored.DefaultValue))
+                                .Append('"');
+                        }
+
+                        sb.Append(" data-sc-type=\"")
+                            .Append(FieldTypeToWire(stored.FieldType))
+                            .Append('"');
+                        if (stored.Choices.Count > 0)
+                        {
+                            sb.Append(" data-sc-choices=\"")
+                                .Append(WebUtility.HtmlEncode(string.Join("|", stored.Choices)))
+                                .Append('"');
+                        }
+
+                        if (stored.IsRequired)
+                        {
+                            sb.Append(" data-sc-required=\"true\"");
+                        }
+                    }
+
+                    sb.Append(" class=\"sc-chip sc-chip-variable\">")
+                        .Append(WebUtility.HtmlEncode(variable.Text))
+                        .Append("</span>");
+                    break;
+
+                default:
+                    sb.Append(HtmlEncodeLines(token.Text));
+                    break;
+            }
+        }
+
+        sb.Append("</p>");
+        return sb.ToString();
+    }
+
     private static string HtmlEncodeLines(string text) =>
         string.Join("<br />", text
+            .Replace("\r", string.Empty)
             .Replace("&", "&amp;")
             .Replace("<", "&lt;")
             .Replace(">", "&gt;")
